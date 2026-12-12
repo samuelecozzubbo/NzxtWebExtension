@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <style>
+    body {
+      margin: 0;
+      width: 100vw;
+      height: 100vh;
+      background-color: #0d0d12;
+      color: #ffffff;
+      font-family: 'Segoe UI', sans-serif;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      overflow: hidden;
+    }
+    .temp-main {
+      font-size: 4.5rem;
+      font-weight: 700;
+      color: #00e5ff;
+      line-height: 1;
+    }
+    .label {
+      font-size: 1rem;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: #888;
+      margin-top: 6px;
+    }
+    .sub-stat {
+      margin-top: 16px;
+      font-size: 1.2rem;
+      color: #cccccc;
+    }
+  </style>
+</head>
+<body>
+  <div class="temp-main" id="cpu-temp">--°</div>
+  <div class="label">CPU TEMP</div>
+  <div class="sub-stat">Liquido: <span id="liquid-temp">--</span>°C</div>
+
+  <script>
+    // Verifica se siamo sullo schermo del Kraken o nel browser di configurazione
+    const params = new URLSearchParams(window.location.search);
+    const isKrakenDisplay = params.get('kraken') === '1';
+
+    window.nzxt = {
+      v1: {
+        onMonitoringDataUpdate: (data) => {
+          const { cpus, kraken } = data;
+          
+          // Temperatura CPU (prende il primo package disponibile)
+          if (cpus && cpus.length > 0 && cpus[0].temperature) {
+            document.getElementById('cpu-temp').textContent = 
+              Math.round(cpus[0].temperature) + '°';
+          }
+
+          // Temperatura del liquido del Kraken
+          if (kraken && kraken.liquidTemperature) {
+            document.getElementById('liquid-temp').textContent = 
+              Math.round(kraken.liquidTemperature);
+          }
+        }
+      }
+    };
+  </script>
+</body>
+</html>
