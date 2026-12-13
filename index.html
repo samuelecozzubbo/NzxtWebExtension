@@ -27,7 +27,7 @@ h2{font-size:17px;margin:0 0 8px;font-weight:700}
 section{margin-bottom:26px}
 p{margin:6px 0;color:var(--mute);max-width:62ch}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-button,select,.btn{font:inherit;color:var(--ink);background:var(--well);border:1px solid var(--line);border-radius:8px;padding:7px 13px;cursor:pointer;text-decoration:none}
+button,select,input[type=search],.btn{font:inherit;color:var(--ink);background:var(--well);border:1px solid var(--line);border-radius:8px;padding:7px 13px;cursor:pointer;text-decoration:none}
 button[aria-pressed=true]{background:var(--cool);border-color:var(--cool);color:#03121f;font-weight:700}
 :focus-visible{outline:2px solid var(--cool);outline-offset:2px}
 .scene{display:flex;gap:10px;align-items:center;margin-bottom:6px}
@@ -51,20 +51,43 @@ ol{padding-left:20px;color:var(--mute)}ol li{margin-bottom:4px}
     <div class="ui row">
       <button data-shape="square" aria-pressed="true">Quadrato</button>
       <button data-shape="circle" aria-pressed="false">Tondo</button>
-      <button id="resume" hidden>Riprendi rotazione</button>
+      <button id="resume" hidden>Sblocca schermata</button>
     </div>
     <div class="ui row" id="demoRow">
       <span style="color:var(--mute)">Dati di prova:</span>
-      <button data-demo="idle" aria-pressed="false">Riposo</button>
-      <button data-demo="game" aria-pressed="true">Gioco</button>
+      <button data-demo="idle" aria-pressed="true">Riposo</button>
+      <button data-demo="game" aria-pressed="false">Gioco</button>
       <button data-demo="hot" aria-pressed="false">Surriscaldamento</button>
+      <button data-demo="end" aria-pressed="false">Fine partita</button>
+    </div>
+    <div class="ui row">
+      <label style="color:var(--mute)">Cielo di prova <select id="skyTest"><option value="real">quello vero</option><option value="clear">sereno</option><option value="night">notte</option><option value="rain">pioggia</option><option value="snow">neve</option><option value="storm">temporale</option></select></label>
     </div>
   </div>
 
   <div class="ui">
     <section>
+      <h2>Comportamento</h2>
+      <div class="row" id="modes">
+        <button data-mode="auto">Automatico</button>
+        <button data-mode="classic">Rotazione classica</button>
+      </div>
+      <p id="modeHelp"></p>
+      <label class="row" id="minRow">Pagella per partite di almeno
+        <select id="minSession"><option value="1">1 minuto</option><option value="3">3 minuti</option><option value="5">5 minuti</option><option value="10">10 minuti</option></select>
+      </label>
+    </section>
+    <section>
+      <h2>Acquario</h2>
+      <div class="row"><input id="cityQ" type="search" placeholder="La tua città" aria-label="Città per il meteo"><button id="cityGo">Cerca</button></div>
+      <div class="row" id="cityList" style="margin-top:8px"></div>
+      <p id="cityNow"></p>
+      <label class="row"><input type="checkbox" id="homeTemps"> Mostra le temperature di CPU e GPU</label>
+      <p>Meteo di <a href="https://open-meteo.com/" style="color:var(--cool)">Open-Meteo.com</a>, a cui arrivano le coordinate della città scelta.</p>
+    </section>
+    <section>
       <h2>Schermate</h2>
-      <p>La spunta include la schermata nella rotazione. Il nome la blocca sul display.</p>
+      <p id="sceneHelp"></p>
       <div id="scenes"></div>
       <div class="row"><label for="every">Cambia schermata</label>
         <select id="every"><option value="6">ogni 6 secondi</option><option value="10">ogni 10 secondi</option><option value="20">ogni 20 secondi</option><option value="45">ogni 45 secondi</option><option value="0">mai, resta su quella scelta</option></select>
@@ -108,7 +131,7 @@ ol{padding-left:20px;color:var(--mute)}ol li{margin-bottom:4px}
       <div id="offline">
         <p>CAM carica solo un indirizzo web, quindi questo file va prima messo online. Con GitHub Pages è gratis:</p>
         <ol>
-          <li>Su github.com crea un repository pubblico, per esempio <code>kraken-flow</code>.</li>
+          <li>Su github.com crea un repository pubblico, per esempio <code>kraken-flow</code>, o usa quello che hai già.</li>
           <li>Carica questo file, lasciando il nome <code>index.html</code>.</li>
           <li>In Settings, Pages, scegli il branch <code>main</code> e salva.</li>
           <li>Dopo un minuto apri <code>https://tuonome.github.io/kraken-flow/</code> e premi "Carica in NZXT CAM".</li>
@@ -127,17 +150,23 @@ if (KRAKEN) document.documentElement.classList.add("kraken");
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 
 /* ---------- impostazioni ---------- */
-const NAMES = {duo:"Vasche CPU e GPU", rings:"Anelli", cpu:"Solo CPU", gpu:"Solo GPU", history:"Ultimo minuto", coolant:"Liquido e RAM"};
+const NAMES = {home:"Acquario", duo:"Vasche CPU e GPU", rings:"Anelli", cpu:"Solo CPU", gpu:"Solo GPU", history:"Ultimo minuto", coolant:"Liquido e RAM", report:"Pagella"};
+const MONITOR = ["duo","rings","cpu","gpu","history","coolant"];
 const ORDER = Object.keys(NAMES);
-const DEF = {scenes:{duo:true,rings:true,cpu:true,gpu:true,history:true,coolant:true}, every:10, fixed:"duo", pin:null,
+const DEF = {mode:"auto", city:null, homeTemps:true, minSession:3, scenes:{home:true,report:true,duo:true,rings:true,cpu:true,gpu:true,history:true,coolant:true}, every:10, fixed:"duo", pin:null,
   theme:"temp", colA:"#00e5b0", colB:"#ff4fa3", limCpu:85, limGpu:83, jump:true, unit:"C", motion:"normal", gpu:"auto"};
 const store = {
   get(k){ try{ return JSON.parse(localStorage.getItem(k)); }catch(e){ return null; } },
   set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
 };
 let cfg;
-function loadCfg(){ const s = store.get("krakenflow") || {}; cfg = {...DEF, ...s, scenes:{...DEF.scenes, ...s.scenes}}; }
-const saveCfg = () => store.set("krakenflow", cfg);
+/* chiave nuova: la prima versione puo' restare accanto a questa senza conflitti */
+function loadCfg(){
+  let s = store.get("krakenflow2");
+  if (!s){ s = store.get("krakenflow") || {}; delete s.pin; }
+  cfg = {...DEF, ...s, scenes:{...DEF.scenes, ...s.scenes}};
+}
+const saveCfg = () => store.set("krakenflow2", cfg);
 loadCfg();
 
 /* ---------- dati ---------- */
@@ -173,18 +202,19 @@ function onReal(d){
   const names = (d.gpus || []).map(g => g.name).join("\n");
   if (names !== gpuNames){ gpuNames = names; store.set("krakenflow.gpus", names.split("\n").filter(Boolean)); }
   ingest(d);
+  track(performance.now());
 }
 window.nzxt = window.nzxt || {};
 window.nzxt.v1 = Object.assign(window.nzxt.v1 || {}, {onMonitoringDataUpdate:onReal});
 
 /* dati di prova: solo nella pagina di configurazione, mai sul display */
-let demoMode = "game";
+let demoMode = "idle";
 function demoData(t){
-  const P = {idle:[7,38,4,34,29,1900,40], game:[46,64,88,71,34,4700,125], hot:[97,91,99,86,43,5100,190]}[demoMode];
+  const P = {idle:[7,38,4,34,29,1900,40], end:[9,44,6,41,33,2100,45], game:[46,64,88,71,34,4700,125], hot:[97,91,99,86,43,5100,190]}[demoMode];
   const w = (s,a) => Math.sin(t*s)*a + Math.sin(t*s*2.7+1)*a*.5;
   return {cpus:[{load:clamp(P[0]+w(.7,9),1,100)/100, temperature:P[1]+w(.23,3), frequency:P[5]+w(.5,180), power:P[6]+w(.6,12)}],
     gpus:[{name:"Demo", load:clamp(P[2]+w(.45,6),0,100)/100, temperature:P[3]+w(.19,2.5), frequency:P[5]/2+w(.4,90), power:P[6]*1.9+w(.5,20)}],
-    ram:{inUse:(demoMode==="idle"?7600:15400)+w(.1,300), totalSize:32768},
+    ram:{inUse:(demoMode==="idle"||demoMode==="end"?7600:15400)+w(.1,300), totalSize:32768},
     kraken:{liquidTemperature:P[4]+w(.08,.6)}};
 }
 
@@ -400,18 +430,362 @@ function waiting(){
   }, .9);
 }
 
+/* ---------- meteo (Open-Meteo, senza chiave) ---------- */
+let wx = null, wxKey = "", wxTry = 0;
+async function fetchWeather(){
+  const c = cfg.city;
+  if (!c){ wx = null; wxKey = ""; return; }
+  const key = c.lat+","+c.lon, now = Date.now();
+  if (key !== wxKey){ wx = null; wxKey = key; wxTry = 0; }
+  if (now - wxTry < (wx ? 15*60e3 : 60e3)) return;
+  wxTry = now;
+  try{
+    const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude="+c.lat+"&longitude="+c.lon+
+      "&current=temperature_2m,weather_code,cloud_cover,wind_speed_10m&daily=sunrise,sunset&forecast_days=1&timezone=auto&timeformat=unixtime");
+    if (!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    if (key !== wxKey) return;
+    wx = {temp:num(d.current.temperature_2m), code:d.current.weather_code, cloud:num(d.current.cloud_cover),
+      wind:num(d.current.wind_speed_10m), rise:d.daily.sunrise[0]*1000, set:d.daily.sunset[0]*1000, at:now};
+  }catch(e){ if (wx && now - wx.at > 3*3600e3) wx = null; }
+}
+
+/* ---------- cielo ---------- */
+let skyTest = "real";   // solo anteprima
+const WORDS = {clear:"sereno", partly:"poco nuvoloso", cloudy:"nuvoloso", fog:"nebbia", drizzle:"pioviggine", rain:"pioggia", snow:"neve", storm:"temporale"};
+const kindOf = c => c<=1 ? "clear" : c===2 ? "partly" : c===3 ? "cloudy" : c<=48 ? "fog" : c<=57 ? "drizzle" : c<=67 ? "rain" : c<=77 ? "snow" : c<=82 ? "rain" : c<=86 ? "snow" : "storm";
+function skyNow(){
+  let t = Date.now(), rise, set, code = 0, cloud = 10;
+  if (wx){ ({rise, set, code, cloud} = wx); }
+  else { const d = new Date(); d.setHours(7,0,0,0); rise = +d; d.setHours(19); set = +d; }
+  if (skyTest !== "real"){
+    [code, cloud] = {clear:[0,8], night:[0,8], rain:[63,85], snow:[73,80], storm:[95,95]}[skyTest];
+    t = skyTest === "night" ? set + 4*3600e3 : rise + (set-rise)*.4;
+  }
+  const day = t >= rise && t < set;
+  const p = day ? (t-rise)/(set-rise) : ((t-set+86400e3) % 86400e3)/(86400e3-(set-rise));
+  const dawn = Math.max(0, 1 - Math.min(Math.abs(t-rise), Math.abs(t-set))/(50*60e3));
+  return {day, dawn, p:clamp(p,0,1), kind:kindOf(code), cloud:Number.isFinite(cloud) ? cloud : 30};
+}
+const mix = (a,b,f) => a.map((v,i) => Math.round(v+(b[i]-v)*f));
+const STARS = Array.from({length:34}, (_,i) => [(i*97.3)%236+2, (i*41.7)%96+4, .5+(i%3)*.4, i*1.7]);
+const PUFFS = Array.from({length:6}, (_,i) => ({px:(i*83)%290-25, py:18+(i*37)%66, s:.7+(i%3)*.25}));
+let drops = [], ripples = [], flash = 0;
+
+function drawSky(s, level){
+  const dull = ["cloudy","fog","drizzle","rain","snow","storm"].includes(s.kind);
+  let top = s.day ? [38,118,214] : [5,8,30], low = s.day ? [132,200,250] : [32,44,96];
+  if (s.dawn){ top = mix(top,[86,62,150],s.dawn); low = mix(low,[255,138,92],s.dawn); }
+  if (dull){
+    const dark = s.kind === "storm" ? .45 : 0;
+    top = mix(mix(top, s.day?[78,96,122]:[14,18,30], .85), [8,10,20], dark);
+    low = mix(mix(low, s.day?[142,158,180]:[40,48,68], .85), [30,34,52], dark);
+  }
+  const g = x.createLinearGradient(0,0,0,level);
+  g.addColorStop(0, rgb(top)); g.addColorStop(1, rgb(low));
+  x.fillStyle = g; x.fillRect(0,0,240,level+12);
+
+  if (!s.day && !dull) STARS.forEach(([a,b,r,ph]) => { x.fillStyle = `rgba(255,255,255,${.35+.5*Math.abs(Math.sin(T*.8+ph))})`; x.beginPath(); x.arc(a,b,r,0,7); x.fill(); });
+  if (!dull || s.kind === "cloudy"){
+    const px = 26 + s.p*188, py = level - 6 - Math.sin(s.p*Math.PI)*24;
+    x.save(); x.globalAlpha = s.kind === "cloudy" ? .45 : 1;
+    x.shadowColor = s.day ? "#ffd45a" : "#bcd0ff"; x.shadowBlur = 22;
+    x.fillStyle = s.day ? "#ffd45a" : "#e8eeff"; x.beginPath(); x.arc(px,py,13,0,7); x.fill();
+    if (!s.day){ x.shadowBlur = 0; x.fillStyle = rgb(mix(top,low,.75)); x.beginPath(); x.arc(px+6,py-4,11,0,7); x.fill(); }
+    x.restore();
+  }
+  const clouds = Math.min(6, Math.round(s.cloud/17));
+  x.fillStyle = s.day ? (dull ? "rgba(200,210,225,.55)" : "rgba(255,255,255,.8)") : "rgba(120,135,180,.35)";
+  for (let i=0;i<clouds;i++){
+    const c = PUFFS[i];
+    c.px += DT*(3 + Math.min(wx?.wind || 8, 40)*.25)*c.s*speed();
+    if (c.px > 270) c.px = -45;
+    x.save(); x.translate(c.px,c.py); x.scale(c.s,c.s); x.beginPath();
+    [[0,0,13],[15,-6,16],[32,1,12]].forEach(([a,b,r]) => { x.moveTo(a+r,b); x.arc(a,b,r,0,7); });
+    x.rect(0,0,32,13); x.fill(); x.restore();
+  }
+  if (s.kind === "fog") for (let i=0;i<5;i++){ x.fillStyle = "rgba(220,228,240,.22)"; pill(-60+Math.sin(T*.3+i*2)*30, 14+i*21, 340, 12, x.fillStyle); }
+
+  const rate = {drizzle:28, rain:70, storm:95, snow:18}[s.kind] || 0, snow = s.kind === "snow";
+  if (rate && Math.random() < DT*rate) drops.push({px:Math.random()*260-10, py:-6, snow, v:snow ? 24+Math.random()*18 : 210+Math.random()*90, r:1+Math.random()*1.6});
+  if (rate > 60 && Math.random() < DT*(rate-60)) drops.push({px:Math.random()*260-10, py:-6, snow, v:250, r:1});
+  x.lineCap = "round";
+  drops = drops.filter(d => {
+    d.py += d.v*DT;
+    d.px += d.snow ? Math.sin(d.py*.09+d.r*7)*.35 : -d.v*DT*.12;
+    if (d.py >= level){ if (!d.snow && ripples.length < 24) ripples.push({px:d.px, a:0}); return false; }
+    if (d.snow){ x.fillStyle = "#fff"; x.beginPath(); x.arc(d.px,d.py,d.r,0,7); x.fill(); }
+    else { x.strokeStyle = "rgba(210,232,255,.8)"; x.lineWidth = 1.1; x.beginPath(); x.moveTo(d.px,d.py); x.lineTo(d.px+1.2,d.py-9); x.stroke(); }
+    return true;
+  });
+  if (s.kind === "storm"){
+    if (Math.random() < DT*.18) flash = 1;
+    if (flash > .02){ x.fillStyle = `rgba(230,238,255,${flash*.65})`; x.fillRect(0,0,240,level); flash *= Math.exp(-DT*7); }
+  }
+}
+
+function drawSea(s, level){
+  const wave = dy => { for (let px=0; px<=240; px+=4) x.lineTo(px, level+dy + Math.sin(px*.06+T*1.6*speed())*2.4 + Math.sin(px*.13-T*2.3*speed())*1.2); };
+  x.beginPath(); wave(-3); x.lineTo(240,242); x.lineTo(0,242); x.fillStyle = "rgba(40,170,200,.45)"; x.fill();
+  const g = x.createLinearGradient(0,level,0,240);
+  g.addColorStop(0, s.day ? "#1592b4" : "#0e4a78"); g.addColorStop(1, s.day ? "#063a5c" : "#030f28");
+  x.beginPath(); wave(0); x.lineTo(240,242); x.lineTo(0,242); x.fillStyle = g; x.fill();
+  x.beginPath(); wave(0); x.strokeStyle = "rgba(255,255,255,.75)"; x.lineWidth = 1.4; x.stroke();
+  if (s.day) for (let i=0;i<3;i++){
+    const a = 30+i*78 + Math.sin(T*.4+i*2)*14;
+    x.fillStyle = "rgba(190,245,255,.07)"; x.beginPath();
+    x.moveTo(a,level+3); x.lineTo(a+22,level+3); x.lineTo(a-6,240); x.lineTo(a-46,240); x.fill();
+  }
+  ripples = ripples.filter(r => {
+    r.a += DT*2.2; if (r.a >= 1) return false;
+    x.strokeStyle = `rgba(255,255,255,${.8*(1-r.a)})`; x.lineWidth = 1;
+    x.beginPath(); x.ellipse(r.px, level, 2+r.a*9, .8+r.a*2.2, 0, 0, 7); x.stroke(); return true;
+  });
+  x.lineCap = "round";
+  [[12,44,0],[27,28,2],[214,34,4],[230,52,1]].forEach(([a,h,ph]) => {
+    x.strokeStyle = s.day ? "#2faa72" : "#17624f"; x.lineWidth = 6; x.beginPath(); x.moveTo(a,236);
+    for (let i=1;i<=8;i++) x.lineTo(a + Math.sin(T*1.1*speed()+ph+i*.7)*i*.9, 236-h*i/8);
+    x.stroke();
+  });
+  x.fillStyle = s.day ? "#c9a56c" : "#5b5266"; x.beginPath(); x.moveTo(0,242); x.lineTo(0,228);
+  x.bezierCurveTo(60,218,110,238,160,229); x.bezierCurveTo(195,222,220,226,240,224); x.lineTo(240,242); x.fill();
+}
+
+/* ---------- il piccolo kraken ---------- */
+const pet = {x:120, y:165, tx:150, ty:162, ph:0, next:4, blink:0, nextBlink:2.5, look:0, idle:0};
+function petMood(){
+  const load = Math.max(view.cpuL||0, view.gpuL||0);
+  pet.idle = load < 25 ? pet.idle + DT : 0;
+  if (hot.cpu || hot.gpu || view.cpuT >= cfg.limCpu-5 || view.gpuT >= cfg.limGpu-5) return "hot";
+  if (load >= 45) return "busy";
+  const h = new Date().getHours();
+  const night = skyTest === "night" || (skyTest === "real" && (h >= 23 || h < 7));
+  return pet.idle > 180 || (night && load < 30) ? "sleep" : "calm";
+}
+function movePet(mood){
+  const busy = mood === "busy";
+  pet.next -= DT;
+  if (mood === "sleep"){ pet.ty = 170; }
+  else if (pet.next <= 0 || pet.ty === 170){
+    pet.next = busy ? 1.1+Math.random()*1.4 : 4+Math.random()*5;
+    pet.tx = 62+Math.random()*116; pet.ty = 151+Math.random()*13;
+    pet.look = Math.sign(pet.tx-pet.x)*.8 + (Math.random()-.5)*.4;
+  }
+  const k = 1 - Math.exp(-DT*(busy ? 1.7 : .55)*speed());
+  pet.x += (pet.tx-pet.x)*k; pet.y += (pet.ty-pet.y)*k;
+  pet.ph += DT*{calm:1.7, busy:5.5, sleep:.7, hot:3.5, happy:4}[mood]*speed();
+}
+function drawPet(px, py, sc, mood){
+  pet.nextBlink -= DT;
+  if (pet.nextBlink <= 0){ pet.blink = .16; pet.nextBlink = 2+Math.random()*4; }
+  pet.blink = Math.max(0, pet.blink-DT);
+  const body = {calm:[255,122,152], busy:[255,140,92], sleep:[180,142,224], hot:[255,62,74], happy:[255,122,170]}[mood];
+  const dark = shade(body,.68), ink = "#2a1030";
+  const bob = Math.sin(pet.ph*.9)*(mood === "sleep" ? 1.5 : 3);
+  const eye = (a, f) => { x.save(); x.translate(a,-9); f(); x.restore(); };
+  const line = (w, c=ink) => { x.lineWidth = w; x.strokeStyle = c; x.lineCap = "round"; x.stroke(); };
+
+  x.save(); x.translate(px, py+bob); x.scale(sc,sc);
+  x.rotate(clamp((pet.tx-pet.x)/400, -.16, .16));
+
+  /* tentacoli: dietro i due esterni e i due centrali */
+  let tip = [0,0];
+  [0,5,2,3,1,4].forEach((i,n) => {
+    let a0 = Math.PI/2 - (i-2.5)*.3, a = a0, tx = -25+i*10, ty = 10;
+    const fan = mood === "hot" && i === 5, side = i < 3 ? 1 : -1;
+    x.fillStyle = rgb(n < 4 ? dark : body);
+    const suck = [];
+    for (let k=0;k<=18;k++){
+      const s = k/18;
+      a = fan ? .5 - s*1.9 : a0 + Math.sin(pet.ph + i*1.4 - s*4)*.5*s + side*s*s*(.45+Math.abs(i-2.5)*.6);
+      tx += Math.cos(a)*2.75; ty += Math.sin(a)*2.75;
+      const r = 7.6 - s*5.4;
+      x.beginPath(); x.arc(tx,ty,r,0,7); x.fill();
+      if (n >= 4 && k%4 === 2 && k < 15) suck.push([tx,ty,r*.34]);
+    }
+    x.fillStyle = "rgba(255,230,235,.8)";
+    suck.forEach(([a,b,r]) => { x.beginPath(); x.arc(a,b,r,0,7); x.fill(); });
+    if (fan) tip = [tx,ty];
+  });
+
+  /* testa */
+  const g = x.createRadialGradient(-12,-30,4, 0,-12,48);
+  g.addColorStop(0, rgb(mix(body,[255,255,255],.35))); g.addColorStop(.55, rgb(body)); g.addColorStop(1, rgb(shade(body,.86)));
+  x.fillStyle = g; x.beginPath(); x.moveTo(-28,14);
+  x.bezierCurveTo(-42,-30,-24,-46,0,-46); x.bezierCurveTo(24,-46,42,-30,28,14);
+  x.quadraticCurveTo(0,25,-28,14); x.fill();
+  x.fillStyle = "rgba(255,70,120,.35)";
+  [-22,22].forEach(a => { x.beginPath(); x.ellipse(a,2,6,4,0,0,7); x.fill(); });
+
+  /* occhi */
+  [-12,12].forEach((a,i) => eye(a, () => {
+    if (mood === "sleep"){ x.beginPath(); x.arc(0,-2,7,.2*Math.PI,.8*Math.PI); line(2.6); return; }
+    if (mood === "happy"){ x.beginPath(); x.arc(0,4,7,1.15*Math.PI,1.85*Math.PI); line(3); return; }
+    const open = pet.blink ? .12 : 1, r = mood === "busy" ? 10 : 9;
+    x.scale(1,open);
+    x.fillStyle = "#fff"; x.beginPath(); x.arc(0,0,r,0,7); x.fill();
+    const lx = pet.look*2.6 + (mood === "busy" ? Math.sin(T*7)*1.4 : 0);
+    x.fillStyle = ink; x.beginPath(); x.arc(lx,1,5,0,7); x.fill();
+    x.fillStyle = "#fff"; x.beginPath(); x.arc(lx-1.8,-1,1.8,0,7); x.fill();
+    if (mood === "hot"){
+      x.fillStyle = rgb(body); x.beginPath(); x.rect(-11,-12,22,11); x.fill();
+      x.beginPath(); x.moveTo(-10,-1+(i?-1:1)); x.lineTo(10,-1+(i?1:-1)); line(2.4);
+    }
+  }));
+
+  /* bocca */
+  x.beginPath();
+  if (mood === "hot"){ x.moveTo(-9,8); for (let i=1;i<=6;i++) x.lineTo(-9+i*3, 8+(i%2?-2.5:2.5)); line(2.2); }
+  else if (mood === "sleep"){ x.arc(0,8,2.5+Math.sin(T*1.6),0,7); x.fillStyle = ink; x.fill(); }
+  else if (mood === "happy"){ x.moveTo(-9,4); x.quadraticCurveTo(0,20,9,4); x.closePath(); x.fillStyle = ink; x.fill(); }
+  else if (mood === "busy"){ x.moveTo(-7,7); x.quadraticCurveTo(1,13,8,5); line(2.6); }
+  else { x.arc(0,3,6,.2*Math.PI,.8*Math.PI); line(2.4); }
+
+  if (mood === "busy"){        /* cuffie da gioco */
+    x.beginPath(); x.arc(0,-14,37,1.1*Math.PI,1.9*Math.PI); line(6,"#202640");
+    [-37,30].forEach(a => { pill(a,-30,9,26,"#202640"); pill(a+2.5,-25,4,16,"#12d6ff"); });
+  }
+  if (mood === "sleep"){       /* berretto da notte e z */
+    x.fillStyle = "#4a62c8"; x.beginPath(); x.moveTo(-22,-35); x.quadraticCurveTo(-4,-66,36,-42); x.quadraticCurveTo(14,-48,22,-35); x.fill();
+    pill(-25,-40,50,9,"#f2f4ff");
+    x.fillStyle = "#f2f4ff"; x.beginPath(); x.arc(37,-41,6,0,7); x.fill();
+    for (let i=0;i<3;i++){
+      const f = (T*.35 + i/3) % 1;
+      text("z", 34+f*20+Math.sin(f*6)*3, -44-f*30, 10+f*12, `rgba(255,255,255,${1-f})`, 800, "SairaN");
+    }
+  }
+  if (mood === "hot"){         /* sudore e ventaglio */
+    for (let i=0;i<2;i++){
+      const f = (T*.9 + i*.5) % 1, a = i ? 27 : -30, b = -30+f*30;
+      x.fillStyle = `rgba(150,225,255,${1-f*.7})`; x.beginPath(); x.moveTo(a,b-8); x.quadraticCurveTo(a+6,b+3,a,b+3); x.quadraticCurveTo(a-6,b+3,a,b-8); x.fill();
+    }
+    x.save(); x.translate(tip[0],tip[1]); x.rotate(-.3+Math.sin(T*11)*.55);
+    x.fillStyle = "#ffd45a"; x.beginPath(); x.moveTo(0,2); x.arc(0,2,22,-2.6,-.55); x.closePath(); x.fill();
+    x.strokeStyle = "#b5761c"; x.lineWidth = 1.2;
+    for (let a=-2.3;a<-.7;a+=.4){ x.beginPath(); x.moveTo(0,2); x.lineTo(Math.cos(a)*22, 2+Math.sin(a)*22); x.stroke(); }
+    x.restore();
+  }
+  x.restore();
+}
+
+/* ---------- partite e pagella ---------- */
+let ses = null, report = store.get("krakenflow2.report"), reportUntil = 0, reportShown = 0;
+const SAMPLE = {secs:5040, maxC:71, maxG:76, avgG:88};
+function track(now){
+  const g = target.gpuL;
+  if (ses && now - ses.last > 30e3) ses = null;               // PC sospeso o dati persi
+  if (!ses){
+    if (!(g >= 50)) return;
+    ses = {start:now, last:now, on:false, low:0, n:0, sum:0, maxC:0, maxG:0};
+  }
+  ses.last = now;
+  if (g >= 30){ ses.low = 0; ses.n++; ses.sum += g; } else if (!ses.low) ses.low = now;
+  ses.maxC = Math.max(ses.maxC, target.cpuT || 0); ses.maxG = Math.max(ses.maxG, target.gpuT || 0);
+  if (!ses.on){
+    if (ses.low && now - ses.low > 10e3) ses = null;
+    else if (now - ses.start >= 30e3) ses.on = true;
+  } else if (ses.low && now - ses.low >= 60e3){             // un minuto calma: partita finita
+    const secs = (ses.low - ses.start)/1000;
+    if (secs >= cfg.minSession*60){
+      report = {secs, maxC:ses.maxC, maxG:ses.maxG, avgG:ses.sum/ses.n};
+      store.set("krakenflow2.report", report);
+      reportUntil = now + 60e3;
+    }
+    ses = null;
+  }
+}
+function grade(r){
+  const over = Math.max(r.maxC-cfg.limCpu, r.maxG-cfg.limGpu);
+  return over >= 0 ? [4,"rovente","hot",[255,62,82]] : over >= -4 ? [6,"calda","calm",[255,166,40]]
+    : over >= -12 ? [8,"buona","happy",[70,220,150]] : [10,"freschissima","happy",[40,214,255]];
+}
+
+Object.assign(SCENES, {
+  home(){
+    const s = skyNow(), level = 116, mood = petMood(), now = new Date();
+    drawSky(s, level); drawSea(s, level);
+    movePet(mood);
+    safe(() => drawPet(pet.x, pet.y, .8, mood), .9);
+    safe(() => {
+      x.save(); x.shadowColor = "rgba(0,0,0,.6)"; x.shadowBlur = 7; x.shadowOffsetY = 1;
+      text(String(now.getHours()).padStart(2,"0")+":"+String(now.getMinutes()).padStart(2,"0"), 120, 52, 52);
+      const info = skyTest !== "real" ? WORDS[s.kind]
+        : wx ? fmtT(wx.temp)+"°, "+WORDS[s.kind]
+        : now.toLocaleDateString("it-IT", {weekday:"long", day:"numeric", month:"long"});
+      text(info, 120, 74, info.length > 22 ? 14 : 17, "#fff", 700, "SairaN");
+      x.restore();
+      if (cfg.homeTemps){
+        pill(42,213,156,25,"rgba(0,0,0,.66)");
+        [["cpu",66,97],["gpu",143,174]].forEach(([k,a,b]) => {
+          text(k.toUpperCase(), a, 230, 13, rgb(col(k)), 800, "SairaN");
+          text(fmtT(view[k+"T"])+"°", b, 232, 20, "#fff", 700);
+        });
+      }
+    }, .84);
+  },
+
+  report(){
+    const r = !KRAKEN && !lastReal ? SAMPLE : report;
+    const g = x.createLinearGradient(0,0,0,240); g.addColorStop(0,"#122c58"); g.addColorStop(1,"#040a1a");
+    x.fillStyle = g; x.fillRect(0,0,240,240);
+    if (!r){
+      movePet("calm");
+      safe(() => { drawPet(120,135,.95,"calm"); text("Nessuna partita ancora", 120, 214, 18, "#fff", 700, "SairaN"); }, .84);
+      return;
+    }
+    const [mark, word, mood, c] = grade(r), age = T - reportShown;
+    const a = 1 - Math.pow(1 - Math.min(1, age/1.5), 3);       // i numeri salgono
+    if (mood === "happy") for (let i=0;i<22;i++){
+      const py = 250 - ((T*(18+i%7*6) + i*53) % 270), px = (i*71)%240 + Math.sin(T+i)*5;
+      x.strokeStyle = rgb(c,.55); x.lineWidth = 1.4; x.beginPath(); x.arc(px,py,1.5+i%4,0,7); x.stroke();
+    }
+    movePet(mood);
+    safe(() => {
+      const h = Math.floor(r.secs/3600), m = Math.floor(r.secs%3600/60);
+      text("Partita finita", 120, 30, 19, "#9fb6e0", 700, "SairaN");
+      text(h ? `${h} h ${m} min` : `${m} min`, 120, 70, 42);
+      [[fmtT(r.maxC*a)+"°","CPU max",50],[fmtT(r.maxG*a)+"°","GPU max",120],[fmtP(r.avgG*a),"uso GPU",190]].forEach(([v,cap,px]) => {
+        text(v, px, 112, 34, "#fff", 700); text(cap, px, 129, 13, "#9fb6e0", 600, "SairaN");
+      });
+      drawPet(72, 188, .68, mood);
+      x.lineCap = "round"; x.lineWidth = 6;
+      x.beginPath(); x.arc(170,176,33,0,7); x.strokeStyle = rgb(c,.22); x.stroke();
+      x.beginPath(); x.arc(170,176,33,-Math.PI/2,-Math.PI/2+Math.PI*2*a*mark/10); x.strokeStyle = rgb(c); x.stroke();
+      text(String(mark), 170, 190, 40);
+      text(word, 170, 228, 16, rgb(c), 800, "SairaN");
+    }, .8);
+  }
+});
+
+
 /* ---------- regia: rotazione, transizione, allarme ---------- */
-let scene = null, prev = null, trans = 1, idx = 0, since = 0;
+let scene = null, prev = null, trans = 1, idx = 0, since = 0, lastPhase = "";
+/* cosa sta facendo il PC: partita, appena finita, oppure tranquillo */
+function phase(){
+  if (!KRAKEN && !lastReal) return demoMode==="idle" ? "quiet" : demoMode==="end" ? "report" : "play";
+  if (ses && ses.on) return "play";
+  return performance.now() < reportUntil ? "report" : "quiet";
+}
 function wanted(){
   if (KRAKEN && !lastData) return "waiting";
   if (cfg.jump && (hot.cpu || hot.gpu))
     return hot.cpu && (!hot.gpu || view.cpuT-cfg.limCpu >= view.gpuT-cfg.limGpu) ? "cpu" : "gpu";
   if (cfg.pin) return cfg.pin;
-  const on = ORDER.filter(s => cfg.scenes[s]);
-  if (!cfg.every || !on.length) return cfg.fixed;
+  let pool, still = cfg.fixed;
+  if (cfg.mode === "auto"){
+    const p = phase();
+    if (p !== lastPhase){ lastPhase = p; idx = 0; since = 0; }
+    if (p === "quiet") return "home";
+    if (p === "report") return "report";
+    pool = MONITOR.filter(s => cfg.scenes[s]);
+    if (!MONITOR.includes(still)) still = "duo";
+  } else {
+    pool = ORDER.filter(s => cfg.scenes[s] && (s !== "report" || report || (!KRAKEN && !lastReal)));
+  }
+  if (!cfg.every || !pool.length) return still;
   since += DT;
   if (since >= cfg.every){ since = 0; idx++; }
-  return on[idx % on.length];
+  return pool[idx % pool.length];
 }
 const draw = n => { x.save(); (n==="waiting" ? waiting : SCENES[n])(); x.restore(); };
 
@@ -427,7 +801,7 @@ function frame(){
     hot[k] = hot[k] ? t > lim-3 : t >= lim;
   }
   const next = wanted();
-  if (next !== scene){ prev = scene; scene = next; trans = prev && !reduce ? 0 : 1; }
+  if (next !== scene){ if (next === "report") reportShown = T; prev = scene; scene = next; trans = prev && !reduce ? 0 : 1; }
 
   const box = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
   const W = Math.round(box.width*dpr), H = Math.round(box.height*dpr);
@@ -488,15 +862,42 @@ function syncUI(){
   $$("#scenes button").forEach(b => b.setAttribute("aria-pressed", b.value === (cfg.pin || (!cfg.every && cfg.fixed))));
   $$("#themes button").forEach(b => b.setAttribute("aria-pressed", b.dataset.themeId === cfg.theme));
   $("#customRow").hidden = cfg.theme !== "custom";
-  for (const id of ["every","unit","motion","colA","colB","limCpu","limGpu","gpu"]) $("#"+id).value = cfg[id];
+  for (const id of ["every","unit","motion","colA","colB","limCpu","limGpu","gpu","minSession"]) $("#"+id).value = cfg[id];
   $("#jump").checked = cfg.jump;
+  $("#homeTemps").checked = cfg.homeTemps;
+  const auto = cfg.mode === "auto";
+  $$("#modes button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === cfg.mode));
+  $("#modeHelp").textContent = auto
+    ? "Acquario quando il PC è tranquillo, monitoraggio mentre giochi, pagella alla fine. La partita si riconosce dalla scheda video: oltre il 50% per mezzo minuto."
+    : "Le schermate spuntate si alternano sempre, qualunque cosa stia facendo il PC.";
+  $("#minRow").hidden = !auto;
+  $("#sceneHelp").textContent = (auto ? "Le spunte scelgono cosa vedere mentre giochi." : "La spunta include la schermata nella rotazione.") + " Il nome la blocca sul display.";
+  $$("#scenes input").forEach(i => i.style.visibility = auto && !MONITOR.includes(i.value) ? "hidden" : "visible");
+  $("#cityNow").textContent = cfg.city ? "Meteo per " + cfg.city.label + "." : "Senza città il cielo segue solo l'orario e sotto l'ora compare la data.";
   $("#outCpu").textContent = fmtT(cfg.limCpu)+" °"+cfg.unit; $("#outGpu").textContent = fmtT(cfg.limGpu)+" °"+cfg.unit;
-  $("#resume").hidden = !(cfg.pin && cfg.every);
+  $("#resume").hidden = !cfg.pin;
 }
 function listGpus(){
   const names = store.get("krakenflow.gpus") || [], sel = $("#gpu");
   if (sel.options.length === names.length+1) return;
   sel.length = 1; names.forEach(n => sel.add(new Option(n,n))); sel.value = cfg.gpu;
+}
+async function searchCity(){
+  const q = $("#cityQ").value.trim(), list = $("#cityList");
+  if (q.length < 2) return;
+  list.textContent = "Cerco…";
+  try{
+    const r = await fetch("https://geocoding-api.open-meteo.com/v1/search?count=4&language=it&name=" + encodeURIComponent(q));
+    if (!r.ok) throw new Error(r.status);
+    const found = (await r.json()).results || [];
+    list.textContent = found.length ? "" : "Nessuna città trovata: controlla come è scritta.";
+    found.forEach(c => {
+      const label = [c.name, c.admin1, c.country].filter(Boolean).join(", ");
+      const b = Object.assign(document.createElement("button"), {textContent:label});
+      b.onclick = () => { cfg.city = {label, lat:c.latitude, lon:c.longitude}; saveCfg(); list.textContent = ""; fetchWeather(); syncUI(); };
+      list.append(b);
+    });
+  }catch(e){ list.textContent = "La ricerca non risponde: controlla la connessione e riprova."; }
 }
 function setupUI(){
   for (const s of ORDER){
@@ -511,7 +912,12 @@ function setupUI(){
   const bind = (id, f) => $("#"+id).addEventListener("input", e => { f(e.target); saveCfg(); syncUI(); });
   bind("every", e => { cfg.every = +e.value; if (!cfg.every) cfg.fixed = cfg.pin || scene; cfg.pin = null; since = 0; });
   for (const id of ["unit","motion","colA","colB","gpu"]) bind(id, e => cfg[id] = e.value);
-  for (const id of ["limCpu","limGpu"]) bind(id, e => cfg[id] = +e.value);
+  for (const id of ["limCpu","limGpu","minSession"]) bind(id, e => cfg[id] = +e.value);
+  bind("homeTemps", e => cfg.homeTemps = e.checked);
+  $$("#modes button").forEach(b => b.onclick = () => { cfg.mode = b.dataset.mode; cfg.pin = null; idx = 0; since = 0; saveCfg(); syncUI(); });
+  $("#skyTest").onchange = e => { skyTest = e.target.value; drops = []; };
+  $("#cityGo").onclick = searchCity;
+  $("#cityQ").onkeydown = e => { if (e.key === "Enter") searchCity(); };
   bind("jump", e => cfg.jump = e.checked);
   $$("#themes button").forEach(b => b.onclick = () => { cfg.theme = b.dataset.themeId; saveCfg(); syncUI(); });
   $$("[data-shape]").forEach(b => b.onclick = () => {
@@ -519,7 +925,7 @@ function setupUI(){
     $$("[data-shape]").forEach(o => o.setAttribute("aria-pressed", o===b));
   });
   $$("[data-demo]").forEach(b => b.onclick = () => {
-    demoMode = b.dataset.demo; demoAt = 0;
+    demoMode = b.dataset.demo; demoAt = 0; cfg.pin = null; saveCfg(); syncUI();
     $$("[data-demo]").forEach(o => o.setAttribute("aria-pressed", o===b));
   });
   $("#resume").onclick = () => { cfg.pin = null; since = 0; saveCfg(); syncUI(); };
@@ -541,6 +947,7 @@ if (KRAKEN){
   setupUI();
   addEventListener("storage", listGpus);
 }
+setInterval(fetchWeather, 5000); fetchWeather();
 document.fonts.load("800 40px SairaC"); document.fonts.load("700 20px SairaN");
 requestAnimationFrame(loop);
 })();
